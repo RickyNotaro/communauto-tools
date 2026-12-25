@@ -1,5 +1,7 @@
 import type { VehiclePromotion } from './VehiclePromotion';
 
+export type Fuel = 'all' | 'electric' | 'gas';
+
 export interface VehicleV3 {
   CarId: number;
   CarVin: string;
@@ -15,6 +17,7 @@ export interface VehicleV3 {
   EnergyLevel: number | null;
   IsElectric: boolean;
   LastUseDate: string;
+  /** Hours since the last use, rounded */
   LastUse: number;
   isPromo: boolean;
   BookingStatus: number;

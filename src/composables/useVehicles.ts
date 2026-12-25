@@ -1,10 +1,14 @@
 import { ref, computed, type Ref } from 'vue';
 import { getAvailableVehicles } from '@/services/communautoDataService';
-import type { VehicleV3 } from '@/types/Vehicule';
+import type { Fuel, VehicleV3 } from '@/types/Vehicule';
 import { haversineDistance, type LatLng } from './useGeolocation';
 
 export interface VehicleWithDistance extends VehicleV3 {
   distance: number; // meters from user
+}
+
+export function matchesFuel(vehicle: VehicleV3, fuel: Fuel): boolean {
+  return fuel === 'all' || vehicle.IsElectric === (fuel === 'electric');
 }
 
 export function useVehicles(userLocation: Ref<LatLng>) {

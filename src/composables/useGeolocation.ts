@@ -8,35 +8,49 @@ export interface LatLng {
 // Default: Montreal downtown
 const DEFAULT_LOCATION: LatLng = { lat: 45.5017, lng: -73.5673 };
 
-export function useGeolocation() {
-  const userLocation = ref<LatLng>(DEFAULT_LOCATION);
-  const locationError = ref<string | null>(null);
-  const locating = ref(true);
+// Shared by every view, so switching tabs does not ask the GPS again
+const userLocation = ref<LatLng>(DEFAULT_LOCATION);
+const locationError = ref<string | null>(null);
+const locating = ref(false);
+let located = false;
 
-  onMounted(() => {
-    if (!navigator.geolocation) {
-      locationError.value = 'Géolocalisation non supportée par le navigateur';
-      locating.value = false;
-      return;
-    }
+function errorMessage(error: GeolocationPositionError): string {
+  if (error.code === error.PERMISSION_DENIED) return 'Localisation refusée. Distances depuis le centre de Montréal.';
+  return 'Position introuvable. Distances depuis le centre de Montréal.';
+}
 
+function locate(): Promise<void> {
+  if (!navigator.geolocation) {
+    locationError.value = 'Localisation non supportée. Distances depuis le centre de Montréal.';
+    return Promise.resolve();
+  }
+  locating.value = true;
+  return new Promise((resolve) => {
     navigator.geolocation.getCurrentPosition(
-      (position) => {
-        userLocation.value = {
-          lat: position.coords.latitude,
-          lng: position.coords.longitude,
-        };
+      ({ coords }) => {
+        userLocation.value = { lat: coords.latitude, lng: coords.longitude };
+        locationError.value = null;
+        located = true;
         locating.value = false;
+        resolve();
       },
       (error) => {
-        locationError.value = error.message;
+        // Keep the last known position, if any
+        if (!located) locationError.value = errorMessage(error);
         locating.value = false;
+        resolve();
       },
-      { enableHighAccuracy: true, timeout: 10000 },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 },
     );
   });
+}
 
-  return { userLocation, locationError, locating };
+export function useGeolocation() {
+  onMounted(() => {
+    if (!located && !locating.value) locate();
+  });
+
+  return { userLocation, locationError, locating, locate };
 }
 
 export function haversineDistance(a: LatLng, b: LatLng): number {

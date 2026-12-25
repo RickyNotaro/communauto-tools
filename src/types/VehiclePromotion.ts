@@ -1,5 +1,5 @@
 export interface VehiclePromotion {
-  VehiculePromotionType: number;
+  VehiclePromotionType: number;
   EndDate: string | null;
   PriorityOrder: number;
 }

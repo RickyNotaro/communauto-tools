@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { Capacitor, CapacitorCookies } from '@capacitor/core';
+import { Capacitor } from '@capacitor/core';
 
 const TARGET_BASE = 'https://www.reservauto.net';
 const isNative = Capacitor.isNativePlatform();
@@ -54,6 +54,9 @@ if (!isNative && !useDevProxy) {
       return config;
     }
 
+    // Never hand the session to a third-party proxy, which could not use it anyway.
+    delete config.headers['X-WCF-Cookie'];
+
     const targetUrl = new URL(config.url!, TARGET_BASE);
     if (config.params) {
       for (const [k, v] of Object.entries(config.params as Record<string, unknown>)) {
@@ -84,29 +87,13 @@ export function setRestApiToken(token: string | null) {
   }
 }
 
-// WCF cookies — on native, injected into the native cookie jar.
-// On web, sent as X-WCF-Cookie header (converted to Cookie by Vite proxy or extension).
-export async function setWcfCookies(cookies: string | null) {
-  if (isNative) {
-    if (cookies) {
-      const pairs = cookies.split(';').map(s => s.trim()).filter(Boolean);
-      for (const pair of pairs) {
-        const [key, ...rest] = pair.split('=');
-        await CapacitorCookies.setCookie({
-          url: TARGET_BASE,
-          key: key.trim(),
-          value: rest.join('=').trim(),
-        });
-      }
-    } else {
-      await CapacitorCookies.clearCookies({ url: TARGET_BASE });
-    }
+// WCF cookies, web only: sent as X-WCF-Cookie, which the Vite proxy or the extension turns into Cookie.
+// On native, CapacitorHttp sends the cookies of the WebView jar by itself.
+export function setWcfCookies(cookies: string | null) {
+  if (cookies) {
+    apiClient.defaults.headers.common['X-WCF-Cookie'] = cookies;
   } else {
-    if (cookies) {
-      apiClient.defaults.headers.common['X-WCF-Cookie'] = cookies;
-    } else {
-      delete apiClient.defaults.headers.common['X-WCF-Cookie'];
-    }
+    delete apiClient.defaults.headers.common['X-WCF-Cookie'];
   }
 }
 

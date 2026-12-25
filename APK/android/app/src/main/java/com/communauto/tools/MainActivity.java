@@ -3,12 +3,16 @@ package com.communauto.tools;
 import android.os.Bundle;
 import android.webkit.WebView;
 import androidx.activity.OnBackPressedCallback;
+import com.communauto.tools.autobook.AutoBookPlugin;
+import com.communauto.tools.session.CommunautoSessionPlugin;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        registerPlugin(WebViewCookiePlugin.class);
+        registerPlugin(CommunautoSessionPlugin.class);
+        registerPlugin(AutoBookPlugin.class);
         super.onCreate(savedInstanceState);
 
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
@@ -18,8 +22,8 @@ public class MainActivity extends BridgeActivity {
                 if (webView.canGoBack()) {
                     webView.goBack();
                 } else {
-                    setEnabled(false);
-                    getOnBackPressedDispatcher().onBackPressed();
+                    // Leave without destroying the activity, so coming back is instant.
+                    moveTaskToBack(true);
                 }
             }
         });

@@ -1,62 +1,110 @@
 import { ref, computed, watch } from 'vue';
+import { isAxiosError } from 'axios';
 import { Capacitor } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
 import { setRestApiToken, setWcfCookies } from '@/http-common';
 import { checkHashForCredentials } from '@/composables/useOAuth';
+import { CommunautoSession } from '@/native/communautoSession';
 
 const isNative = Capacitor.isNativePlatform();
 
 const TOKEN_KEY = 'communauto_access_token';
 const COOKIES_KEY = 'communauto_wcf_cookies';
 
-const accessToken = ref<string | null>(sessionStorage.getItem(TOKEN_KEY));
-const wcfCookies = ref<string | null>(sessionStorage.getItem(COOKIES_KEY));
+// Web only. On Android the session lives in the native cookie jar (see CommunautoSession.java)
+// and the app only knows the customer ID.
+const accessToken = ref<string | null>(isNative ? null : sessionStorage.getItem(TOKEN_KEY));
+const wcfCookies = ref<string | null>(isNative ? null : sessionStorage.getItem(COOKIES_KEY));
+const nativeUid = ref<number | null>(null);
 
-// On native, also check if cookies exist in the native cookie jar
-// (set by in-app login flow). We track this separately.
-const nativeAuthenticated = ref(false);
+/** Customer ID, required by every booking call. */
+const uid = computed<number | null>(() => {
+  if (isNative) return nativeUid.value;
+  const match = wcfCookies.value?.match(/(?:^|[;\s])uid=(\d+)/);
+  return match ? parseInt(match[1]) : null;
+});
 
-const isAuthenticated = computed(
-  () => !!wcfCookies.value || !!accessToken.value || nativeAuthenticated.value,
-);
+const isAuthenticated = computed(() => uid.value !== null || !!accessToken.value);
+
+/** True when a session was lost, as opposed to never having signed in. */
+const sessionExpired = ref(false);
+
+/** Thrown when a call needs a session and there is none left. */
+export class SignedOutError extends Error {
+  constructor() {
+    super('Session expirée. Reconnectez-vous.');
+  }
+}
 
 interface LoginCredentials {
   accessToken?: string;
   cookies?: string;
 }
 
+/** Web sign-in, with credentials pasted by the user or sent by the browser extension. */
 function login(creds: LoginCredentials) {
   if (creds.accessToken?.trim()) {
     accessToken.value = creds.accessToken.trim();
     sessionStorage.setItem(TOKEN_KEY, accessToken.value);
-    if (isNative) Preferences.set({ key: TOKEN_KEY, value: accessToken.value });
   }
   if (creds.cookies?.trim()) {
     wcfCookies.value = creds.cookies.trim();
     sessionStorage.setItem(COOKIES_KEY, wcfCookies.value);
-    if (isNative) Preferences.set({ key: COOKIES_KEY, value: wcfCookies.value });
   }
+  sessionExpired.value = false;
+}
+
+/** Android sign-in, on Communauto's own page. Returns false when the user backs out. */
+async function loginNative(): Promise<boolean> {
+  nativeUid.value = (await CommunautoSession.login()).uid;
+  if (nativeUid.value === null) return false;
+  sessionExpired.value = false;
+  return true;
 }
 
 async function logout() {
+  if (isNative) await CommunautoSession.logout();
+  forgetSession();
+  sessionExpired.value = false;
+}
+
+function forgetSession() {
+  nativeUid.value = null;
   accessToken.value = null;
   wcfCookies.value = null;
-  nativeAuthenticated.value = false;
   sessionStorage.removeItem(TOKEN_KEY);
   sessionStorage.removeItem(COOKIES_KEY);
-  if (isNative) {
-    await Preferences.remove({ key: TOKEN_KEY });
-    await Preferences.remove({ key: COOKIES_KEY });
-  }
-  await setWcfCookies(null);
+}
+
+/** Called when the API rejects the session and it could not be renewed. */
+function markExpired() {
+  forgetSession();
+  sessionExpired.value = true;
+}
+
+async function renew(): Promise<boolean> {
+  if (!isNative) return false;
+  nativeUid.value = (await CommunautoSession.renew()).uid;
+  return nativeUid.value !== null;
 }
 
 /**
- * Mark as authenticated after native in-app login.
- * The native cookie jar already has the cookies — no need to store them manually.
+ * Runs an authenticated WCF call. If the session has expired, renews it and tries once more.
+ * Safe for bookings too: a 401 means the request was not processed.
  */
-function setNativeAuthenticated() {
-  nativeAuthenticated.value = true;
+async function withSession<T>(request: (uid: number) => Promise<T>): Promise<T> {
+  if (uid.value !== null) {
+    try {
+      return await request(uid.value);
+    } catch (e) {
+      if (!isAxiosError(e) || e.response?.status !== 401) throw e;
+    }
+  }
+  if (!(await renew()) || uid.value === null) {
+    markExpired();
+    throw new SignedOutError();
+  }
+  return request(uid.value);
 }
 
 /**
@@ -66,46 +114,35 @@ function setNativeAuthenticated() {
 function tryLoginFromHash(): boolean {
   const creds = checkHashForCredentials();
   if (!creds) return false;
-
-  if (creds.cookies) {
-    wcfCookies.value = creds.cookies;
-    sessionStorage.setItem(COOKIES_KEY, creds.cookies);
-  }
-  if (creds.token) {
-    accessToken.value = creds.token;
-    sessionStorage.setItem(TOKEN_KEY, creds.token);
-  }
-
+  login({ cookies: creds.cookies, accessToken: creds.token });
   return true;
 }
 
-/** Restore persisted auth on native startup */
+/** Reads the session left by a previous launch. */
 async function initNativeAuth() {
   if (!isNative) return;
-  const token = await Preferences.get({ key: TOKEN_KEY });
-  const cookies = await Preferences.get({ key: COOKIES_KEY });
-  if (token.value) {
-    accessToken.value = token.value;
-  }
-  if (cookies.value) {
-    wcfCookies.value = cookies.value;
-  }
+  nativeUid.value = (await CommunautoSession.getSession()).uid;
+  // Versions up to 0.0.4 kept a copy of the cookies here.
+  await Preferences.remove({ key: TOKEN_KEY });
+  await Preferences.remove({ key: COOKIES_KEY });
 }
 
-// Sync tokens to axios whenever they change
-watch(accessToken, (t) => setRestApiToken(t), { immediate: true });
-watch(wcfCookies, (c) => { setWcfCookies(c); }, { immediate: true });
+// Sync credentials to axios whenever they change
+watch(accessToken, setRestApiToken, { immediate: true });
+watch(wcfCookies, setWcfCookies, { immediate: true });
 
 export function useAuth() {
   return {
-    accessToken,
-    wcfCookies,
+    uid,
     isAuthenticated,
+    sessionExpired,
     isNative,
     login,
+    loginNative,
     tryLoginFromHash,
-    setNativeAuthenticated,
     initNativeAuth,
+    markExpired,
+    withSession,
     logout,
   };
 }

@@ -2,16 +2,17 @@ import { createRouter, createWebHistory, createWebHashHistory } from 'vue-router
 import { Capacitor } from '@capacitor/core';
 import Home from '../views/Home.vue';
 
+const isNative = Capacitor.isNativePlatform();
+
 const router = createRouter({
-  history: Capacitor.isNativePlatform()
+  history: isNative
     ? createWebHashHistory()
     : createWebHistory(import.meta.env.BASE_URL),
   routes: [
-    {
-      path: '/',
-      name: 'Home',
-      component: Home,
-    },
+    // The landing page presents the project, which is useless once the app is installed
+    isNative
+      ? { path: '/', redirect: '/radar' }
+      : { path: '/', name: 'Home', component: Home },
     {
       path: '/vehicules',
       name: 'VehiculeList',
@@ -28,9 +29,9 @@ const router = createRouter({
       component: () => import('../views/SigninCallback.vue'),
     },
     {
-      path: '/native-login',
-      name: 'NativeLogin',
-      component: () => import('../views/NativeLogin.vue'),
+      path: '/compte',
+      name: 'Account',
+      component: () => import('../views/Account.vue'),
     },
   ],
 });

@@ -8,10 +8,9 @@
   },
   "dependencies": {
     "@capacitor/android": "^8.3.0",
+    "@capacitor/browser": "^8.0.0",
     "@capacitor/cli": "^8.3.0",
     "@capacitor/core": "^8.3.0",
-    "@capacitor/local-notifications": "^8.0.1",
-    "@capacitor/preferences": "^8.0.0",
-    "@capacitor/browser": "^8.0.0"
+    "@capacitor/preferences": "^8.0.0"
   }
 }

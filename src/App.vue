@@ -1,152 +1,133 @@
 <template>
-  <div id="nav">
-    <router-link to="/">Accueil</router-link> |
-    <router-link to="/vehicules">Véhicules Libres</router-link> |
-    <router-link to="/radar">Radar</router-link>
-    <span class="auth-section">
-      <template v-if="isAuthenticated">
-        | <a href="#" @click.prevent="logout">Déconnexion</a>
-      </template>
-      <template v-else>
-        | <router-link v-if="isNative" to="/native-login">Connexion</router-link>
-        <a v-else href="#" @click.prevent="showTokenModal = true">Connexion</a>
-      </template>
-    </span>
-  </div>
-
-  <div v-if="showTokenModal" class="modal-backdrop" @click.self="showTokenModal = false">
-    <div class="modal-box" role="dialog" aria-modal="true" aria-label="Connexion">
-      <h5>Connexion</h5>
-
-      <div class="mb-3">
-        <p class="small mb-2"><strong>Via l'extension Chrome</strong></p>
-        <ol class="small text-muted mb-0">
-          <li>Installez l'extension <strong>Communauto Auth Bridge</strong></li>
-          <li>Connectez-vous sur
-            <a href="https://quebec.client.reservauto.net/bookCar" target="_blank" rel="noopener noreferrer">quebec.client.reservauto.net</a>
-          </li>
-          <li>Cliquez sur l'extension &rarr; <strong>Envoyer vers Communauto Tools</strong></li>
-        </ol>
-      </div>
-
-      <hr>
-
-      <details class="mb-3">
-        <summary class="small text-muted">Connexion manuelle (cookies)</summary>
-        <p class="text-muted small mt-2">
-          1. Connectez-vous sur
-          <a href="https://quebec.client.reservauto.net" target="_blank" rel="noopener noreferrer">quebec.client.reservauto.net</a><br>
-          2. DevTools (F12) &rarr; onglet <strong>Réseau</strong> (Network) &rarr; recharger la page (F5)<br>
-          3. Filtrer par <code>reservauto</code>, trouver la requête <code>CustomerSpaceLogin</code><br>
-          4. Onglet Cookies &rarr; <strong>Response Cookies</strong> &rarr; assembler les valeurs :
-          <code>uid=...; bid=1; mySession=...; cf_clearance=...</code>
-        </p>
-
-        <label class="form-label small fw-bold">Cookies</label>
-        <textarea
-          v-model="cookiesInput"
-          class="form-control form-control-sm mb-3"
-          rows="3"
-          placeholder="cf_clearance=...; uid=446674; bid=1; mySession=0060f6fa-..."
-        ></textarea>
-
-        <details class="mb-2">
-          <summary class="small text-muted">REST API token (optionnel)</summary>
-          <p class="text-muted small mt-1">
-            Sur <a href="https://quebec.client.reservauto.net" target="_blank" rel="noopener noreferrer">quebec.client.reservauto.net</a>
-            &rarr; Local Storage &rarr; clé <code>oidc.user:</code> &rarr; <code>access_token</code>
-          </p>
-          <textarea v-model="tokenInput" class="form-control form-control-sm" rows="2" placeholder="access_token (optionnel)"></textarea>
-        </details>
-
-        <div class="d-flex gap-2 justify-content-end">
-          <button class="btn btn-primary btn-sm" :disabled="!cookiesInput.trim()" @click="submitToken">Connecter</button>
-        </div>
-      </details>
-
-      <div class="d-flex justify-content-end">
-        <button class="btn btn-secondary btn-sm" @click="showTokenModal = false">Annuler</button>
-      </div>
-    </div>
-  </div>
-
-  <router-view/>
+  <nav class="app-nav" aria-label="Navigation principale">
+    <router-link to="/" class="app-brand">Communauto Tools</router-link>
+    <router-link to="/radar">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21.7C17.3 17 20 13 20 10a8 8 0 1 0-16 0c0 3 2.7 7 8 11.7z" /><circle cx="12" cy="10" r="3" /></svg>
+      Radar
+    </router-link>
+    <router-link to="/vehicules">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>
+      Véhicules
+    </router-link>
+    <router-link to="/compte">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" /></svg>
+      {{ isAuthenticated ? 'Compte' : 'Connexion' }}
+    </router-link>
+  </nav>
+  <main class="app-main">
+    <StatusBanner />
+    <router-view class="app-view" />
+  </main>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue';
+import StatusBanner from '@/components/StatusBanner.vue';
 import { useAuth } from '@/composables/useAuth';
 
-const { isAuthenticated, isNative, login, tryLoginFromHash, initNativeAuth, logout } = useAuth();
-
-const showTokenModal = ref(false);
-const tokenInput = ref('');
-const cookiesInput = ref('');
-
-onMounted(async () => {
-  // Restore persisted auth on native
-  await initNativeAuth();
-
-  // Only attempt hash-based login on the dedicated sign-in callback route
-  if (window.location.pathname.endsWith('/signin-callback')) {
-    tryLoginFromHash();
-  }
-});
-
-function submitToken() {
-  login({
-    accessToken: tokenInput.value || undefined,
-    cookies: cookiesInput.value,
-  });
-  tokenInput.value = '';
-  cookiesInput.value = '';
-  showTokenModal.value = false;
-}
+const { isAuthenticated } = useAuth();
 </script>
 
 <style lang="scss">
+:root {
+  // Set by Capacitor on Android, by the browser elsewhere
+  --inset-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --inset-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+}
+
+html,
+body,
 #app {
-  font-family: Avenir, Helvetica, Arial, sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  text-align: center;
+  height: 100%;
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
   color: #2c3e50;
 }
 
-#nav {
-  padding: 30px;
+.app-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.5rem 1rem;
+  background: #fff;
+  border-bottom: 1px solid #dee2e6;
+  z-index: 1000;
 
   a {
-    font-weight: bold;
-    color: #2c3e50;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.4rem 0.8rem;
+    border-radius: 0.5rem;
+    color: #5c6b7a;
+    font-weight: 600;
+    text-decoration: none;
 
-    &.router-link-exact-active {
-      color: #42b983;
+    &.router-link-active:not(.app-brand) {
+      color: #0a58ca;
+      background: #e7f1ff;
     }
   }
 
-  .auth-section a {
-    color: #42b983;
-    cursor: pointer;
+  .app-brand {
+    margin-right: auto;
+    padding-left: 0;
+    color: #0a58ca;
+  }
+
+  svg {
+    width: 1.25rem;
+    height: 1.25rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 }
 
-.modal-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.5);
+.app-main {
+  flex: 1;
+  min-height: 0;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 9999;
+  flex-direction: column;
 }
 
-.modal-box {
-  background: #fff;
-  border-radius: 8px;
-  padding: 1.5rem;
-  max-width: 500px;
-  width: 90%;
-  text-align: left;
+.app-view {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+// Phones: tab bar at the bottom, within reach of the thumb
+@media (max-width: 767px) {
+  #app {
+    flex-direction: column-reverse;
+  }
+
+  .app-nav {
+    gap: 0;
+    padding: 0.25rem 0.5rem calc(0.25rem + var(--inset-bottom));
+    border-top: 1px solid #dee2e6;
+    border-bottom: 0;
+
+    a {
+      flex: 1;
+      flex-direction: column;
+      gap: 0.1rem;
+      padding: 0.35rem;
+      font-size: 0.75rem;
+    }
+
+    .app-brand {
+      display: none;
+    }
+  }
+
+  .app-main {
+    padding-top: var(--inset-top);
+  }
 }
 </style>
