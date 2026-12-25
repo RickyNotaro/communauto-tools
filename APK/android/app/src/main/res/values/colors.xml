@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand">#0D6EFD</color>
+    <color name="on_brand">#FFFFFF</color>
+    <color name="on_brand_muted">#CCFFFFFF</color>
+</resources>
