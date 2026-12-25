@@ -12,6 +12,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Build:** `npm run build` (runs vue-tsc type-check then vite build)
 - **Preview production build:** `npm run preview`
 - **Lint:** `npm run lint`
+- **Android APK:** `cd APK && npm run build:apk` (JDK 21, `ANDROID_HOME` set)
+- **Android unit tests:** `cd APK/android && ./gradlew testDebugUnitTest`
+- **Android device tests:** `cd APK/android && ./gradlew connectedDebugAndroidTest`
 
 ## Architecture
 
@@ -19,7 +22,21 @@ Vue 3.5 + TypeScript 5 + Vite 6 app for browsing available Communauto (car-shari
 
 ### Data Flow
 
-`http-common.ts` configures an Axios instance pointing at `https://www.reservauto.net/`. `CommunautoDataService` exports functions wrapping API calls. Components fetch data in `onMounted` via the service.
+`http-common.ts` configures an Axios instance pointing at `https://www.reservauto.net/`. `communautoDataService` exports functions wrapping API calls. State shared between views lives in module-level refs inside the composables (`useAuth`, `useBooking`, `useAutoBook`, `useGeolocation`, `useSettings`).
+
+Wrap authenticated WCF calls in `withSession` (`useAuth`): on a 401 it renews the session and retries once, or flags it as expired.
+
+### Session
+
+The booking endpoints need the `uid`, `bid` and `mySession` cookies on `www.reservauto.net`, not the OAuth token. The customer space site gets them by calling `AuthenticationService.svc/CustomerSpaceLogin` with its access token after signing in, then sets `CustomerSpace_*_IframeIsAuthenticated` in localStorage and never calls it again while that flag is true.
+
+- `GetAvailableVehicles` answers 200 without a session. Use `GetCurrentBooking` (401 when signed out) to check one.
+- **Android** (`APK/android/.../session`): the WebView cookie jar is the only copy of the session. JS gets the customer ID, never the cookies. Capacitor deletes session cookies on every launch, so `CommunautoSession.persist()` gives them an expiry date.
+- **Web:** cookies are pasted or sent by the extension, kept in `sessionStorage`, and sent as `X-WCF-Cookie`, which the Vite proxy turns into `Cookie`.
+
+### Auto-book
+
+On Android, `AutoBookService` (foreground service) scans and books natively, because Android freezes the WebView in the background. `AutoBooker` holds the logic and is unit tested. On the web, `useAutoBook` runs its own loop while the tab is open.
 
 ### API Endpoints
 
@@ -36,7 +53,7 @@ Base URL: `https://www.reservauto.net/`
 - Required params: `BranchID` (1=Quebec), `LanguageID` (1=EN, 2=FR)
 - Optional params: `CityID` (59=Montreal)
 - Response: `{ Success: boolean, Vehicles: VehicleV3[] }`
-- Typed as `VehicleV3` — richer data: CarBrand, CarColor, CarSeatNb, IsElectric, LastUseDate, BookingStatus, CarAccessories, IsVehicleReturnFlex
+- Typed as `VehicleV3` — richer data: CarBrand, CarColor, CarSeatNb, IsElectric, LastUseDate, LastUse (hours), BookingStatus, CarAccessories, IsVehicleReturnFlex
 
 **Authenticated REST API** (OAuth 2.0, not currently used)
 `https://restapifrontoffice.reservauto.net` — Swagger docs for Vehicle, Station, City, Branch, Rental, Customer, etc.
@@ -50,14 +67,15 @@ Base URL: `https://www.reservauto.net/`
 
 ### Routes
 
-- `/` — Home (landing page)
-- `/vehicules` — Two-panel list: vehicle list + selected vehicle detail
-- `/radar` — Google Maps view with markers for each vehicle (centered on Montreal)
+- `/` — Home (landing page; redirects to `/radar` in the Android app)
+- `/radar` — Leaflet map with vehicle markers, search radius and auto-book
+- `/vehicules` — Vehicle list with details
+- `/compte` — Sign in and out
+- `/signin-callback` — Receives credentials from the browser extension
 
-### Component Relationships
+### Layout
 
-- `views/VehiculeList.vue` → `components/VehiculesList.vue` → `components/VehiculeDetail.vue`
-- `views/Radar.vue` → `components/Radar.vue` (uses `vue3-google-map`)
+Below 768px the navigation is a bottom tab bar and `VehicleDetail` opens as a bottom sheet; above, a top bar and a side panel.
 
 ### Legacy
 
