@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -163,6 +164,13 @@ private fun createWebView(
             if (request.isForMainFrame && error.errorCode in NETWORK_ERRORS) {
                 onWebError("Impossible de joindre Communauto. Vérifiez votre connexion Internet.")
             }
+        }
+
+        // Android may kill the page's process to free memory, for example while the user
+        // fetches a code from their email. Unhandled, that would close the whole app.
+        override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+            onWebError("La page de connexion s'est fermée. Réessayez.")
+            return true
         }
     }
 }

@@ -15,6 +15,7 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -84,13 +85,15 @@ fun VehicleListScreen(viewModel: VehicleViewModel) {
                 settings.fuel, viewModel::setFuel,
                 Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             )
-            Text(
-                "${vehicles.size} véhicule${if (vehicles.size > 1) "s" else ""}" +
-                    if (location.isReal) "" else " · distances depuis le centre-ville de Montréal",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            )
+            if (error == null || vehicles.isNotEmpty()) {
+                Text(
+                    "${vehicles.size} véhicule${if (vehicles.size > 1) "s" else ""}" +
+                        if (location.isReal) "" else " · distances depuis le centre-ville de Montréal",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
             if (error != null && vehicles.isNotEmpty()) {
                 Text(
                     "$error La liste n'est peut-être plus à jour.",
@@ -116,13 +119,20 @@ fun VehicleListScreen(viewModel: VehicleViewModel) {
                     }
                     if (vehicles.isEmpty() && !loading) {
                         item {
-                            Box(Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                            Column(
+                                Modifier.fillParentMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
                                 Text(
                                     error ?: "Aucun véhicule ne correspond à votre recherche.",
                                     textAlign = TextAlign.Center,
                                     color = if (error != null) MaterialTheme.colorScheme.error
                                     else MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                if (error != null) {
+                                    Button(onClick = viewModel::refresh) { Text("Réessayer") }
+                                }
                             }
                         }
                     }
