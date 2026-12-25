@@ -28,5 +28,6 @@ jobs:
     uses: ./.github/workflows/build-apk.yml
     with:
       release_tag: ${{ needs.release-please.outputs.tag_name }}
+    secrets: inherit
     permissions:
       contents: write

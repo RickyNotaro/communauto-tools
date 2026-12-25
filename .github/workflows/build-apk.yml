@@ -45,6 +45,9 @@ jobs:
       - name: Install root dependencies
         run: npm ci
 
+      - name: Lint and type-check
+        run: npm run lint && npx vue-tsc --noEmit
+
       - name: Install APK dependencies
         working-directory: APK
         run: npm ci
@@ -53,15 +56,37 @@ jobs:
         working-directory: APK
         run: npm run build
 
-      - name: Build debug APK
+      - name: Run unit tests
         working-directory: APK/android
-        run: chmod +x gradlew && ./gradlew assembleDebug
+        run: ./gradlew testDebugUnitTest
+
+      # Without a stable key, each APK is signed with the debug key of its runner and Android
+      # refuses to install it over the previous one. See "Signing" in the README.
+      - name: Prepare signing key
+        if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set: this APK cannot update an installed app"
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          echo "ANDROID_KEYSTORE_FILE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+
+      - name: Build APK
+        working-directory: APK/android
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: communauto-tools-debug
-          path: APK/android/app/build/outputs/apk/debug/app-debug.apk
+          name: communauto-tools
+          path: APK/android/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
 
       - name: Rename APK with version
@@ -70,11 +95,11 @@ jobs:
           VERSION="${{ inputs.release_tag }}"
           VERSION="${VERSION#communauto-tools-v}"
           VERSION="${VERSION#v}"
-          cp APK/android/app/build/outputs/apk/debug/app-debug.apk \
-             APK/android/app/build/outputs/apk/debug/communauto-tools-${VERSION}.apk
+          cp APK/android/app/build/outputs/apk/release/app-release.apk \
+             APK/android/app/build/outputs/apk/release/communauto-tools-${VERSION}.apk
 
       - name: Upload APK to release
         if: inputs.release_tag
-        run: gh release upload "${{ inputs.release_tag }}" APK/android/app/build/outputs/apk/debug/communauto-tools-*.apk --clobber
+        run: gh release upload "${{ inputs.release_tag }}" APK/android/app/build/outputs/apk/release/communauto-tools-*.apk --clobber
         env:
           GH_TOKEN: ${{ github.token }}
