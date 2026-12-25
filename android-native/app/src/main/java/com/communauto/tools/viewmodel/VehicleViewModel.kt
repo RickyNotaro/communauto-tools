@@ -4,26 +4,34 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.communauto.tools.CommunautoApp
+import com.communauto.tools.data.Settings
+import com.communauto.tools.data.model.FuelFilter
+import com.communauto.tools.data.model.SortMode
 import com.communauto.tools.data.model.VehicleWithDistance
-import com.communauto.tools.data.repository.VehicleRepository
-import com.communauto.tools.util.DEFAULT_LAT
-import com.communauto.tools.util.DEFAULT_LNG
+import com.communauto.tools.util.userMessage
+import com.communauto.tools.util.withDistanceFrom
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.launch
-
-enum class SortMode { DISTANCE, NUMBER, BATTERY, BRAND }
-enum class FuelFilter { ALL, ELECTRIC, GAS }
+import java.util.Locale
+import kotlin.coroutines.cancellation.CancellationException
 
 class VehicleViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val repository: VehicleRepository =
-        (application as CommunautoApp).vehicleRepository
+    private val app = application as CommunautoApp
 
-    private val _vehicles = MutableStateFlow<List<VehicleWithDistance>>(emptyList())
+    val location = app.location.location
+
+    val settings = app.settings.settings
+        .stateIn(viewModelScope, SharingStarted.Eagerly, Settings())
+
+    private val _query = MutableStateFlow("")
+    val query = _query.asStateFlow()
 
     private val _loading = MutableStateFlow(false)
     val loading = _loading.asStateFlow()
@@ -31,77 +39,65 @@ class VehicleViewModel(application: Application) : AndroidViewModel(application)
     private val _error = MutableStateFlow<String?>(null)
     val error = _error.asStateFlow()
 
-    private val _searchQuery = MutableStateFlow("")
-    val searchQuery = _searchQuery.asStateFlow()
+    /** The car shown in the detail sheet, whichever screen it was picked from. */
+    private val _selected = MutableStateFlow<VehicleWithDistance?>(null)
+    val selected = _selected.asStateFlow()
 
-    private val _sortMode = MutableStateFlow(SortMode.DISTANCE)
-    val sortMode = _sortMode.asStateFlow()
+    val vehicles = combine(app.vehicles.vehicles, location, _query, settings) { all, here, query, s ->
+        filterAndSort(all.withDistanceFrom(here.point), query, s.fuel, s.sort)
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val _fuelFilter = MutableStateFlow(FuelFilter.ALL)
-    val fuelFilter = _fuelFilter.asStateFlow()
+    fun setQuery(query: String) { _query.value = query }
+    fun select(vehicle: VehicleWithDistance?) { _selected.value = vehicle }
+    fun setSort(sort: SortMode) = updateSettings { it.copy(sort = sort) }
+    fun setFuel(fuel: FuelFilter) = updateSettings { it.copy(fuel = fuel) }
 
-    private val _userLat = MutableStateFlow(DEFAULT_LAT)
-    private val _userLng = MutableStateFlow(DEFAULT_LNG)
-
-    private val _selectedVehicle = MutableStateFlow<VehicleWithDistance?>(null)
-    val selectedVehicle = _selectedVehicle.asStateFlow()
-
-    val vehicles = combine(
-        _vehicles, _searchQuery, _sortMode, _fuelFilter
-    ) { vehicles, query, sort, fuel ->
-        vehicles
-            .filter { v ->
-                when (fuel) {
-                    FuelFilter.ALL -> true
-                    FuelFilter.ELECTRIC -> v.vehicle.isElectric
-                    FuelFilter.GAS -> !v.vehicle.isElectric
-                }
-            }
-            .filter { v ->
-                if (query.isBlank()) true
-                else {
-                    val q = query.lowercase()
-                    v.vehicle.carNo.toString().contains(q) ||
-                        v.vehicle.carBrand.lowercase().contains(q) ||
-                        v.vehicle.carModel.lowercase().contains(q) ||
-                        v.vehicle.carColor.lowercase().contains(q)
-                }
-            }
-            .sortedWith(
-                when (sort) {
-                    SortMode.DISTANCE -> compareBy { it.distanceMeters }
-                    SortMode.NUMBER -> compareBy { it.vehicle.carNo }
-                    SortMode.BATTERY -> compareByDescending { it.vehicle.energyLevel ?: -1 }
-                    SortMode.BRAND -> compareBy { it.vehicle.carBrand }
-                }
-            )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    fun updateLocation(lat: Double, lng: Double) {
-        _userLat.value = lat
-        _userLng.value = lng
-        // Re-fetch with new location to recalculate distances
-        fetchVehicles()
-    }
-
-    fun setSearchQuery(query: String) { _searchQuery.value = query }
-    fun setSortMode(mode: SortMode) { _sortMode.value = mode }
-    fun setFuelFilter(filter: FuelFilter) { _fuelFilter.value = filter }
-    fun selectVehicle(vehicle: VehicleWithDistance?) { _selectedVehicle.value = vehicle }
-
-    fun fetchVehicles() {
+    fun refresh() {
         viewModelScope.launch {
             _loading.value = true
-            _error.value = null
             try {
-                _vehicles.value = repository.getVehiclesWithDistance(
-                    _userLat.value, _userLng.value
-                )
+                app.vehicles.refresh()
+                _error.value = null
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                _error.value = "Erreur lors du chargement des véhicules"
+                _error.value = e.userMessage()
             } finally {
                 _loading.value = false
             }
         }
     }
+
+    fun refreshLocation() {
+        viewModelScope.launch { app.location.refresh() }
+    }
+
+    private fun updateSettings(change: (Settings) -> Settings) {
+        viewModelScope.launch { app.settings.update(change) }
+    }
+}
+
+fun filterAndSort(
+    vehicles: List<VehicleWithDistance>,
+    query: String,
+    fuel: FuelFilter,
+    sort: SortMode,
+): List<VehicleWithDistance> {
+    val words = query.lowercase(Locale.ROOT).split(' ').filter { it.isNotBlank() }
+    return vehicles
+        .filter { (v, _) ->
+            val text = "${v.carNo} ${v.name} ${v.carColor} ${v.carPlate}".lowercase(Locale.ROOT)
+            fuel.matches(v) && words.all { it in text }
+        }
+        .sortedWith(
+            when (sort) {
+                SortMode.DISTANCE -> compareBy { it.distanceMeters }
+                SortMode.NUMBER -> compareBy { it.vehicle.carNo }
+                SortMode.BATTERY -> compareByDescending<VehicleWithDistance> {
+                    it.vehicle.energyLevel ?: -1
+                }.thenBy { it.distanceMeters }
+                SortMode.BRAND -> compareBy({ it.vehicle.name }, { it.distanceMeters })
+            }
+        )
 }

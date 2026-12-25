@@ -1,22 +1,27 @@
 package com.communauto.tools.ui.screen
 
+import android.Manifest
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ElectricCar
-import androidx.compose.material.icons.filled.LocalGasStation
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.BottomSheetScaffold
@@ -24,378 +29,323 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.rememberBottomSheetScaffoldState
-import androidx.compose.material3.rememberStandardBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import com.communauto.tools.autobook.AutoBookState
+import com.communauto.tools.data.UserLocation
+import com.communauto.tools.data.Settings
+import com.communauto.tools.data.model.FuelFilter
 import com.communauto.tools.data.model.VehicleWithDistance
-import com.communauto.tools.ui.theme.ElectricBlue
-import com.communauto.tools.ui.theme.GasGreen
-import com.communauto.tools.ui.theme.VehicleGray
-import com.communauto.tools.viewmodel.FuelFilter
+import com.communauto.tools.ui.component.FuelFilterChips
+import com.communauto.tools.ui.component.FuelIcon
+import com.communauto.tools.ui.map.VehicleMap
+import com.communauto.tools.util.formatDistance
 import com.communauto.tools.viewmodel.RadarViewModel
-import com.google.android.gms.maps.CameraUpdateFactory
-import com.google.android.gms.maps.model.BitmapDescriptorFactory
-import com.google.android.gms.maps.model.CameraPosition
-import com.google.android.gms.maps.model.CircleOptions
-import com.google.android.gms.maps.model.LatLng
-import com.google.maps.android.compose.Circle
-import com.google.maps.android.compose.GoogleMap
-import com.google.maps.android.compose.MapProperties
-import com.google.maps.android.compose.MapUiSettings
-import com.google.maps.android.compose.Marker
-import com.google.maps.android.compose.MarkerState
-import com.google.maps.android.compose.rememberCameraPositionState
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RadarScreen(
     viewModel: RadarViewModel,
-    isAuthenticated: Boolean,
+    canBook: Boolean,
+    onSelect: (VehicleWithDistance) -> Unit,
+    onSignIn: () -> Unit,
 ) {
-    val userLat by viewModel.userLat.collectAsState()
-    val userLng by viewModel.userLng.collectAsState()
-    val radius by viewModel.radius.collectAsState()
-    val fuelFilter by viewModel.fuelFilter.collectAsState()
-    val vehiclesInRadius by viewModel.vehiclesInRadius.collectAsState()
-    val allVehicles by viewModel.allFilteredVehicles.collectAsState()
-    val loading by viewModel.loading.collectAsState()
-    val refreshIntervalSec by viewModel.refreshIntervalSec.collectAsState()
-    val countdown by viewModel.countdown.collectAsState()
-    val autoBookActive by viewModel.autoBookActive.collectAsState()
-    val autoBookMessage by viewModel.autoBookMessage.collectAsState()
-    val autoBookSuccess by viewModel.autoBookSuccess.collectAsState()
+    val location by viewModel.location.collectAsStateWithLifecycle()
+    val radius by viewModel.radius.collectAsStateWithLifecycle()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val vehicles by viewModel.vehicles.collectAsStateWithLifecycle()
+    val inRadius by viewModel.vehiclesInRadius.collectAsStateWithLifecycle()
+    val loading by viewModel.loading.collectAsStateWithLifecycle()
+    val error by viewModel.error.collectAsStateWithLifecycle()
+    val countdown by viewModel.countdown.collectAsStateWithLifecycle()
+    val zones by viewModel.zones.collectAsStateWithLifecycle()
+    val autoBook by viewModel.autoBook.collectAsStateWithLifecycle()
+    var recenter by rememberSaveable { mutableIntStateOf(0) }
 
-    val userPosition = LatLng(userLat, userLng)
-    val cameraPositionState = rememberCameraPositionState {
-        position = CameraPosition.fromLatLngZoom(userPosition, 15f)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    LaunchedEffect(lifecycle) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) { viewModel.autoRefresh() }
     }
+    LaunchedEffect(settings.showZones) { if (settings.showZones) viewModel.loadZones() }
 
-    val scaffoldState = rememberBottomSheetScaffoldState(
-        bottomSheetState = rememberStandardBottomSheetState(
-            initialValue = SheetValue.PartiallyExpanded,
-        ),
-    )
+    // Refusing notifications only hides the result while the app is closed.
+    val askNotifications = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { viewModel.startAutoBook() }
 
     BottomSheetScaffold(
-        scaffoldState = scaffoldState,
         topBar = {
             TopAppBar(
                 title = { Text("Radar") },
                 actions = {
                     if (loading) {
-                        Text(
-                            "...",
-                            modifier = Modifier.padding(end = 16.dp),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    IconButton(onClick = { viewModel.fetchVehicles() }) {
-                        Icon(Icons.Default.Refresh, "Rafraîchir")
+                        CircularProgressIndicator(Modifier.padding(12.dp).size(24.dp), strokeWidth = 2.dp)
+                    } else {
+                        IconButton(onClick = { viewModel.refreshLocation(); viewModel.refresh() }) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Rafraîchir")
+                        }
                     }
                 },
             )
         },
-        sheetPeekHeight = 200.dp,
+        sheetPeekHeight = 232.dp,
         sheetContent = {
-            RadarControls(
+            RadarSheet(
                 radius = radius,
-                onRadiusChange = { viewModel.setRadius(it) },
-                fuelFilter = fuelFilter,
-                onFuelFilterChange = { viewModel.setFuelFilter(it) },
-                vehiclesInRadius = vehiclesInRadius,
-                refreshIntervalSec = refreshIntervalSec,
+                onRadiusChange = viewModel::setRadius,
+                onRadiusChangeFinished = viewModel::saveRadius,
+                settings = settings,
+                onFuelChange = viewModel::setFuel,
+                onRefreshSecondsChange = viewModel::setRefreshSeconds,
+                onShowZonesChange = viewModel::setShowZones,
                 countdown = countdown,
-                onRefreshIntervalChange = { viewModel.setRefreshInterval(it) },
-                isAuthenticated = isAuthenticated,
-                autoBookActive = autoBookActive,
-                autoBookMessage = autoBookMessage,
-                autoBookSuccess = autoBookSuccess,
-                onStartAutoBook = { viewModel.startAutoBook() },
-                onStopAutoBook = { viewModel.stopAutoBook() },
+                error = error,
+                location = location,
+                vehicles = inRadius,
+                onSelect = onSelect,
+                autoBook = autoBook,
+                canBook = canBook,
+                onSignIn = onSignIn,
+                onStartAutoBook = {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        viewModel.startAutoBook()
+                    }
+                },
+                onStopAutoBook = viewModel::stopAutoBook,
+                onDismissResult = viewModel::dismissAutoBookResult,
             )
         },
     ) { padding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-        ) {
-            GoogleMap(
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            VehicleMap(
+                center = location.point,
+                radiusMeters = radius,
+                vehicles = vehicles,
+                zonesGeoJson = zones.takeIf { settings.showZones },
+                // Also moves by itself once the real position is known.
+                recenter = location.isReal to recenter,
+                onVehicleClick = onSelect,
                 modifier = Modifier.fillMaxSize(),
-                cameraPositionState = cameraPositionState,
-                properties = MapProperties(isMyLocationEnabled = false),
-                uiSettings = MapUiSettings(zoomControlsEnabled = false),
+            )
+            FloatingActionButton(
+                onClick = { viewModel.refreshLocation(); recenter++ },
+                modifier = Modifier.align(Alignment.TopEnd).padding(16.dp),
             ) {
-                // User position circle
-                Circle(
-                    center = userPosition,
-                    radius = 15.0,
-                    fillColor = androidx.compose.ui.graphics.Color(0xFF4285F4),
-                    strokeColor = androidx.compose.ui.graphics.Color.White,
-                    strokeWidth = 4f,
+                Icon(Icons.Default.MyLocation, contentDescription = "Ma position")
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun RadarSheet(
+    radius: Float,
+    onRadiusChange: (Float) -> Unit,
+    onRadiusChangeFinished: () -> Unit,
+    settings: Settings,
+    onFuelChange: (FuelFilter) -> Unit,
+    onRefreshSecondsChange: (Int) -> Unit,
+    onShowZonesChange: (Boolean) -> Unit,
+    countdown: Int?,
+    error: String?,
+    location: UserLocation,
+    vehicles: List<VehicleWithDistance>,
+    onSelect: (VehicleWithDistance) -> Unit,
+    autoBook: AutoBookState,
+    canBook: Boolean,
+    onSignIn: () -> Unit,
+    onStartAutoBook: () -> Unit,
+    onStopAutoBook: () -> Unit,
+    onDismissResult: () -> Unit,
+) {
+    LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+        item {
+            Text(
+                "${vehicles.size} véhicule${if (vehicles.size > 1) "s" else ""} " +
+                    "à moins de ${formatDistance(radius.toDouble())}",
+                style = MaterialTheme.typography.titleLarge,
+            )
+            Slider(
+                value = radius,
+                onValueChange = { onRadiusChange((it / 100).roundToInt() * 100f) },
+                onValueChangeFinished = onRadiusChangeFinished,
+                valueRange = 100f..5000f,
+            )
+            AutoBookPanel(
+                state = autoBook,
+                radius = radius,
+                canBook = canBook,
+                hasLocation = location.isReal,
+                onSignIn = onSignIn,
+                onStart = onStartAutoBook,
+                onStop = onStopAutoBook,
+                onDismiss = onDismissResult,
+            )
+            error?.let {
+                Text(
+                    it,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(top = 8.dp),
                 )
+            }
+            Spacer(Modifier.padding(top = 8.dp))
+            FuelFilterChips(settings.fuel, onFuelChange)
 
-                // Radius circle
-                Circle(
-                    center = userPosition,
-                    radius = radius.toDouble(),
-                    fillColor = androidx.compose.ui.graphics.Color(0x144285F4),
-                    strokeColor = androidx.compose.ui.graphics.Color(0xFF4285F4),
-                    strokeWidth = 2f,
-                )
-
-                // Vehicle markers
-                allVehicles.forEach { vwd ->
-                    val v = vwd.vehicle
-                    val inRadius = vwd.distanceMeters <= radius
-                    val hue = when {
-                        !inRadius -> BitmapDescriptorFactory.HUE_ORANGE
-                        v.isElectric -> BitmapDescriptorFactory.HUE_AZURE
-                        else -> BitmapDescriptorFactory.HUE_GREEN
-                    }
-
-                    Marker(
-                        state = MarkerState(position = LatLng(v.latitude, v.longitude)),
-                        title = "#${v.carNo} ${v.carBrand} ${v.carModel}",
-                        snippet = buildString {
-                            append("${v.carColor} · ${v.carSeatNb} places")
-                            if (v.isElectric) append(" · Électrique")
-                            if (v.energyLevel != null) append(" · ${v.energyLevel}%")
-                            append(" · ${vwd.distanceMeters.toInt()} m")
-                        },
-                        icon = BitmapDescriptorFactory.defaultMarker(hue),
-                        alpha = if (inRadius) 1f else 0.4f,
+            Text(
+                "Actualisation automatique" + (countdown?.let { " dans $it s" } ?: ""),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(top = 16.dp),
+            )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0, 15, 30, 60, 90).forEach { seconds ->
+                    FilterChip(
+                        selected = settings.refreshSeconds == seconds,
+                        onClick = { onRefreshSecondsChange(seconds) },
+                        label = { Text(if (seconds == 0) "Non" else "$seconds s") },
                     )
                 }
             }
-
-            // FAB: center on user
-            FloatingActionButton(
-                onClick = {
-                    cameraPositionState.move(
-                        CameraUpdateFactory.newLatLngZoom(userPosition, 15f)
-                    )
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = 210.dp),
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .toggleable(settings.showZones, role = Role.Switch, onValueChange = onShowZonesChange)
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Default.MyLocation, "Ma position")
+                Text(
+                    "Afficher les zones FLEX",
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                Switch(checked = settings.showZones, onCheckedChange = null)
+            }
+        }
+        items(vehicles, key = { it.vehicle.carId }) { car ->
+            Row(
+                Modifier.fillMaxWidth().clickable { onSelect(car) }.padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FuelIcon(car.vehicle.isElectric, size = 24.dp)
+                Spacer(Modifier.width(16.dp))
+                Text(
+                    car.vehicle.name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    formatDistance(car.distanceMeters),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun RadarControls(
+private fun AutoBookPanel(
+    state: AutoBookState,
     radius: Float,
-    onRadiusChange: (Float) -> Unit,
-    fuelFilter: FuelFilter,
-    onFuelFilterChange: (FuelFilter) -> Unit,
-    vehiclesInRadius: List<VehicleWithDistance>,
-    refreshIntervalSec: Int,
-    countdown: Int,
-    onRefreshIntervalChange: (Int) -> Unit,
-    isAuthenticated: Boolean,
-    autoBookActive: Boolean,
-    autoBookMessage: String?,
-    autoBookSuccess: Boolean,
-    onStartAutoBook: () -> Unit,
-    onStopAutoBook: () -> Unit,
+    canBook: Boolean,
+    hasLocation: Boolean,
+    onSignIn: () -> Unit,
+    onStart: () -> Unit,
+    onStop: () -> Unit,
+    onDismiss: () -> Unit,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+    when (state) {
+        is AutoBookState.Searching -> {
+            Button(
+                onClick = onStop,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError,
+                ),
+            ) { Text("Arrêter l'auto-réservation") }
+            Hint(
+                state.note ?: ("Recherche dans un rayon de " +
+                    "${formatDistance(state.target.radiusMeters.toDouble())}, même écran éteint.")
+            )
+        }
+        is AutoBookState.Booked -> Result(
+            "Réservé : #${state.car.vehicle.carNo} ${state.car.vehicle.name}, " +
+                "à ${formatDistance(state.car.distanceMeters)}",
+            isError = false, onDismiss,
+        )
+        is AutoBookState.Failed -> Result(state.message, isError = true, onDismiss)
+        AutoBookState.Idle -> if (canBook) {
+            // Without a position the search would run around downtown Montreal.
+            Button(onClick = onStart, enabled = hasLocation, modifier = Modifier.fillMaxWidth()) {
+                Text("Réserver le premier véhicule trouvé")
+            }
+            Hint(
+                if (hasLocation) "Autour de votre position actuelle, à moins de " +
+                    "${formatDistance(radius.toDouble())}."
+                else "Autorisez la localisation pour utiliser l'auto-réservation."
+            )
+        } else {
+            Button(onClick = onSignIn, modifier = Modifier.fillMaxWidth()) {
+                Text("Se connecter pour l'auto-réservation")
+            }
+        }
+    }
+}
+
+@Composable
+private fun Hint(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 4.dp),
+    )
+}
+
+@Composable
+private fun Result(text: String, isError: Boolean, onDismiss: () -> Unit) {
+    Card(
+        colors = CardDefaults.cardColors(
+            containerColor = if (isError) MaterialTheme.colorScheme.errorContainer
+            else MaterialTheme.colorScheme.primaryContainer,
+        ),
+        modifier = Modifier.fillMaxWidth(),
     ) {
-        // Radius slider
-        Text(
-            "Rayon : ${radius.toInt()} m",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Slider(
-            value = radius,
-            onValueChange = onRadiusChange,
-            valueRange = 100f..5000f,
-            steps = 49,
-        )
-
-        // Fuel filter
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = fuelFilter == FuelFilter.ALL,
-                onClick = { onFuelFilterChange(FuelFilter.ALL) },
-                label = { Text("Tous") },
-            )
-            FilterChip(
-                selected = fuelFilter == FuelFilter.ELECTRIC,
-                onClick = { onFuelFilterChange(FuelFilter.ELECTRIC) },
-                label = { Text("Électrique") },
-                leadingIcon = if (fuelFilter == FuelFilter.ELECTRIC) {
-                    { Icon(Icons.Default.ElectricCar, null, Modifier.size(16.dp)) }
-                } else null,
-            )
-            FilterChip(
-                selected = fuelFilter == FuelFilter.GAS,
-                onClick = { onFuelFilterChange(FuelFilter.GAS) },
-                label = { Text("Essence") },
-                leadingIcon = if (fuelFilter == FuelFilter.GAS) {
-                    { Icon(Icons.Default.LocalGasStation, null, Modifier.size(16.dp)) }
-                } else null,
-            )
-        }
-
-        Spacer(Modifier.height(4.dp))
-        Text(
-            "${vehiclesInRadius.size} véhicule${if (vehiclesInRadius.size != 1) "s" else ""} dans le rayon",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
-        // Auto-refresh
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Rafraîchissement",
-            style = MaterialTheme.typography.labelLarge,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(15, 30, 60, 90).forEach { sec ->
-                FilterChip(
-                    selected = refreshIntervalSec == sec,
-                    onClick = { onRefreshIntervalChange(sec) },
-                    label = { Text("${sec}s") },
-                )
-            }
-            FilterChip(
-                selected = refreshIntervalSec == 0,
-                onClick = { onRefreshIntervalChange(0) },
-                label = { Text("Off") },
-            )
-        }
-        if (refreshIntervalSec > 0) {
-            Text(
-                "Prochain refresh dans ${countdown}s",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-        // Auto-book
-        if (isAuthenticated) {
-            Spacer(Modifier.height(12.dp))
-            if (!autoBookActive) {
-                Button(
-                    onClick = onStartAutoBook,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.tertiary,
-                    ),
-                ) {
-                    Text("Auto-réserver (${radius.toInt()} m)")
-                }
-            } else {
-                Button(
-                    onClick = onStopAutoBook,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                    ),
-                ) {
-                    Text("Arrêter auto-réservation")
-                }
-                Text(
-                    "En attente d'un véhicule dans ${radius.toInt()} m...",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            autoBookMessage?.let { msg ->
-                Spacer(Modifier.height(4.dp))
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (autoBookSuccess)
-                            MaterialTheme.colorScheme.primaryContainer
-                        else
-                            MaterialTheme.colorScheme.errorContainer,
-                    ),
-                ) {
-                    Text(
-                        msg,
-                        modifier = Modifier.padding(12.dp),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            }
-        }
-
-        // Vehicle list in radius
-        Spacer(Modifier.height(12.dp))
-        LazyColumn(
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            contentPadding = PaddingValues(bottom = 16.dp),
-        ) {
-            items(vehiclesInRadius, key = { it.vehicle.carId }) { vwd ->
-                val v = vwd.vehicle
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                    ),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            if (v.isElectric) Icons.Default.ElectricCar else Icons.Default.LocalGasStation,
-                            contentDescription = null,
-                            tint = if (v.isElectric) ElectricBlue else GasGreen,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "#${v.carNo}",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            "${v.carBrand} ${v.carModel}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            "${vwd.distanceMeters.toInt()} m",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                }
-            }
+        Column(Modifier.padding(start = 16.dp, top = 12.dp, end = 8.dp)) {
+            Text(text, style = MaterialTheme.typography.bodyLarge)
+            TextButton(onClick = onDismiss, modifier = Modifier.align(Alignment.End)) { Text("OK") }
         }
     }
 }

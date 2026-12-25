@@ -15,11 +15,12 @@ on:
       - '.github/workflows/build-native-apk.yml'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
 
     defaults:
       run:
@@ -40,23 +41,36 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: 8.11.1
           cache-read-only: ${{ github.ref != 'refs/heads/native-app' }}
 
-      - name: Generate Gradle wrapper
-        run: gradle wrapper --gradle-version 8.11.1
-
-      - name: Compile Kotlin (fast feedback)
-        run: ./gradlew compileDebugKotlin
+      # Optional: with a stable key, an APK can be installed over the previous one and
+      # you stay signed in. See android-native/README.md for the secrets to create.
+      - name: Prepare signing key
         env:
-          MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/native.keystore"
+            echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/native.keystore" >> "$GITHUB_ENV"
+          else
+            echo "::notice::No signing secret: this APK cannot update an installed one."
+          fi
 
-      - name: Build debug APK
-        run: ./gradlew assembleDebug
+      - name: Test and build
+        run: ./gradlew testDebugUnitTest assembleDebug assembleRelease
         env:
-          MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
-      - name: Upload APK artifact
+      - name: Upload release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: communauto-native
+          path: android-native/app/build/outputs/apk/release/app-release.apk
+          retention-days: 30
+
+      - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
           name: communauto-native-debug

@@ -31,6 +31,10 @@ Communauto Tools is a fast, lightweight web app that connects to the ReserveAuto
 - Optional REST API token for extended features
 - Credentials stored in `sessionStorage` (cleared on tab close)
 
+## Android App
+
+A native Android app lives in [`android-native/`](android-native/README.md): vehicle list, radar map, booking, and auto-booking that keeps running with the screen off.
+
 ## Tech Stack
 
 | Layer | Technology |

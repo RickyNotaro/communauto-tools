@@ -12,19 +12,33 @@ android {
         applicationId = "com.communauto.tools"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
-
-        // Google Maps API key — gradle.properties, local.properties, or MAPS_API_KEY env var
-        manifestPlaceholders["MAPS_API_KEY"] =
-            project.findProperty("MAPS_API_KEY") as? String
-                ?: System.getenv("MAPS_API_KEY")
-                ?: ""
+        versionCode = 2
+        versionName = "1.1"
+        // The interface is French only: leave out the libraries' other languages.
+        resourceConfigurations += "fr"
     }
 
+    // Android only installs an update signed with the same key as the installed app.
+    // Without these variables, every machine signs with its own debug key, so updating
+    // means uninstalling first, which also signs you out of Communauto.
+    val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
+    val stableSigning = if (keystorePath.isNullOrEmpty()) null else
+        signingConfigs.create("stable") {
+            storeFile = file(keystorePath)
+            storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+            keyPassword = System.getenv("ANDROID_KEY_PASSWORD").takeUnless { it.isNullOrEmpty() }
+                ?: System.getenv("ANDROID_KEYSTORE_PASSWORD")
+        }
+
     buildTypes {
+        debug {
+            stableSigning?.let { signingConfig = it }
+        }
         release {
             isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = stableSigning ?: signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -34,6 +48,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     compileOptions {
@@ -47,13 +62,10 @@ android {
 }
 
 dependencies {
-    val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
-    implementation(composeBom)
-
     // Compose
+    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.navigation:navigation-compose:2.8.5")
@@ -66,22 +78,14 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
 
-    // Google Maps Compose
-    implementation("com.google.maps.android:maps-compose:6.2.1")
-    implementation("com.google.android.gms:play-services-maps:19.0.0")
+    // Map (OpenStreetMap, no API key)
+    implementation("org.maplibre.gl:android-sdk:11.13.5")
+
     implementation("com.google.android.gms:play-services-location:21.3.0")
-
-    // WebView
-    implementation("androidx.webkit:webkit:1.12.1")
-
-    // Accompanist (permissions)
-    implementation("com.google.accompanist:accompanist-permissions:0.36.0")
-
-    // DataStore for preferences
     implementation("androidx.datastore:datastore-preferences:1.1.1")
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
 
-    // Pull-to-refresh
-    implementation("androidx.compose.material3:material3-android")
-
-    debugImplementation("androidx.compose.ui:ui-tooling")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
 }

@@ -12,6 +12,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **Build:** `npm run build` (runs vue-tsc type-check then vite build)
 - **Preview production build:** `npm run preview`
 - **Lint:** `npm run lint`
+- **Native Android app** (in `android-native/`): `./gradlew assembleDebug`, `./gradlew testDebugUnitTest`
 
 ## Architecture
 
@@ -33,7 +34,7 @@ Base URL: `https://www.reservauto.net/`
 
 **V3 — `GetAvailableVehicles`** (no auth)
 `GET /WCF/LSI/LSIBookingServiceV3.svc/GetAvailableVehicles`
-- Required params: `BranchID` (1=Quebec), `LanguageID` (1=EN, 2=FR)
+- Required params: `BranchID` (1=Quebec), `LanguageID` (1=FR, 2=EN)
 - Optional params: `CityID` (59=Montreal)
 - Response: `{ Success: boolean, Vehicles: VehicleV3[] }`
 - Typed as `VehicleV3` — richer data: CarBrand, CarColor, CarSeatNb, IsElectric, LastUseDate, BookingStatus, CarAccessories, IsVehicleReturnFlex
@@ -58,6 +59,10 @@ Base URL: `https://www.reservauto.net/`
 
 - `views/VehiculeList.vue` → `components/VehiculesList.vue` → `components/VehiculeDetail.vue`
 - `views/Radar.vue` → `components/Radar.vue` (uses `vue3-google-map`)
+
+### Native Android app
+
+`android-native/` is a separate Kotlin / Jetpack Compose app, independent of the Vue code and of the Capacitor wrapper in `APK/`. Its `README.md` explains how sign-in and session renewal work, and lists API facts (enums, status codes) that apply to the web app too.
 
 ### Legacy
 

@@ -1,43 +1,49 @@
 package com.communauto.tools.data.repository
 
-import com.communauto.tools.data.api.NetworkModule
-import com.communauto.tools.data.model.BookingResponse
+import com.communauto.tools.data.api.CommunautoApi
 import com.communauto.tools.data.model.Vehicle
-import com.communauto.tools.data.model.VehicleWithDistance
-import com.communauto.tools.util.haversineDistance
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import java.io.IOException
 
-class VehicleRepository {
+/** Available vehicles, shared by the list, the radar and auto-booking. */
+class VehicleRepository(
+    private val api: CommunautoApi,
+    private val branchId: () -> Int,
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+    private val mutex = Mutex()
+    private var fetchedAt = 0L
+    private var fetchedBranch = 0
 
-    private val api = NetworkModule.api
+    private val _vehicles = MutableStateFlow<List<Vehicle>>(emptyList())
+    val vehicles = _vehicles.asStateFlow()
 
-    suspend fun getAvailableVehicles(): List<Vehicle> {
-        val response = api.getAvailableVehicles()
-        if (!response.d.success) {
-            throw Exception(response.d.errorMessage ?: "Erreur inconnue")
+    private var flexZones: String? = null
+
+    /** Fetches the vehicles, joining a request made moments ago by another screen. */
+    suspend fun refresh(): List<Vehicle> = mutex.withLock {
+        val branch = branchId()
+        if (branch == fetchedBranch && now() - fetchedAt < REUSE_MS) return _vehicles.value
+
+        val response = api.getAvailableVehicles(branch).d
+        if (response?.success != true) {
+            throw IOException(response?.errorMessage ?: "Réponse invalide de Communauto")
         }
-        return response.d.vehicles
-    }
-
-    suspend fun getVehiclesWithDistance(
-        userLat: Double,
-        userLng: Double,
-    ): List<VehicleWithDistance> {
-        return getAvailableVehicles().map { vehicle ->
-            VehicleWithDistance(
-                vehicle = vehicle,
-                distanceMeters = haversineDistance(
-                    userLat, userLng,
-                    vehicle.latitude, vehicle.longitude,
-                ),
-            )
+        response.vehicles.orEmpty().also {
+            _vehicles.value = it
+            fetchedBranch = branch
+            fetchedAt = now()
         }
     }
 
-    suspend fun createBooking(customerId: Int, carId: Int): BookingResponse {
-        return api.createBooking(customerId, carId).d
-    }
+    /** Flex zones as GeoJSON. About 1 MB and rarely changing, so fetched once. */
+    suspend fun flexZones(): String =
+        flexZones ?: api.getFlexZones().string().also { flexZones = it }
 
-    suspend fun cancelBooking(customerId: Int): BookingResponse {
-        return api.cancelBooking(customerId).d
+    private companion object {
+        const val REUSE_MS = 3_000L
     }
 }

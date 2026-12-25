@@ -3,12 +3,17 @@ package com.communauto.tools.data.model
 import com.google.gson.annotations.SerializedName
 
 /** Wrapper for all WCF responses (everything is nested under `.d`). */
-data class WcfResponse<T>(val d: T)
+data class WcfResponse<T>(val d: T?)
 
 data class VehiclesResponse(
     @SerializedName("Success") val success: Boolean,
-    @SerializedName("Vehicles") val vehicles: List<Vehicle>,
+    @SerializedName("Vehicles") val vehicles: List<Vehicle>?,
     @SerializedName("ErrorMessage") val errorMessage: String?,
+)
+
+data class VehicleResponse(
+    @SerializedName("Success") val success: Boolean,
+    @SerializedName("Vehicle") val vehicle: Vehicle?,
 )
 
 data class BookingResponse(
@@ -19,34 +24,46 @@ data class BookingResponse(
 
 data class Vehicle(
     @SerializedName("CarId") val carId: Int,
-    @SerializedName("CarVin") val carVin: String,
-    @SerializedName("CarPlate") val carPlate: String,
-    @SerializedName("CarModel") val carModel: String,
+    @SerializedName("CarPlate") val carPlate: String?,
+    @SerializedName("CarModel") val carModel: String?,
     @SerializedName("CarNo") val carNo: Int,
-    @SerializedName("CarBrand") val carBrand: String,
-    @SerializedName("CarColor") val carColor: String,
+    @SerializedName("CarBrand") val carBrand: String?,
+    @SerializedName("CarColor") val carColor: String?,
     @SerializedName("CarSeatNb") val carSeatNb: Int,
-    @SerializedName("CarAccessories") val carAccessories: List<Int>,
     @SerializedName("Latitude") val latitude: Double,
     @SerializedName("Longitude") val longitude: Double,
+    /** Battery level in %, only sent for electric cars. */
     @SerializedName("EnergyLevel") val energyLevel: Int?,
     @SerializedName("IsElectric") val isElectric: Boolean,
-    @SerializedName("LastUseDate") val lastUseDate: String?,
+    /** Hours since the car was last used. */
     @SerializedName("LastUse") val lastUse: Int?,
     @SerializedName("isPromo") val isPromo: Boolean,
     @SerializedName("BookingStatus") val bookingStatus: Int,
-    @SerializedName("BoardComputerType") val boardComputerType: Int,
-    @SerializedName("CityID") val cityId: Int,
-    @SerializedName("IsVehicleReturnFlex") val isVehicleReturnFlex: Boolean,
-    @SerializedName("CarStationId") val carStationId: Int?,
     @SerializedName("VehiclePromotions") val vehiclePromotions: List<VehiclePromotion>?,
-)
+) {
+    val name: String get() = listOfNotNull(carBrand, carModel).joinToString(" ")
+
+    /** `BookingStatusEnum.Available`; 0 is "Booked" in that enum. */
+    val isAvailable: Boolean get() = bookingStatus == 1
+}
 
 data class VehiclePromotion(
-    @SerializedName("VehiculePromotionType") val promotionType: Int,
-    @SerializedName("EndDate") val endDate: String?,
-    @SerializedName("PriorityOrder") val priorityOrder: Int,
+    @SerializedName("VehiclePromotionType") val type: Int,
 )
+
+/** Reason a car is discounted (`EVehiclePromotionType`), or null if it is not. */
+fun Vehicle.promotionLabel(): String? = when (vehiclePromotions?.firstOrNull()?.type) {
+    1 -> "Promo relocalisation"
+    2 -> "Promo déneigement"
+    else -> if (isPromo) "Promo" else null
+}
+
+fun Vehicle.idleLabel(): String? = when (val hours = lastUse) {
+    null -> null
+    0 -> "Libre depuis moins d'une heure"
+    in 1..47 -> "Libre depuis environ $hours h"
+    else -> "Libre depuis ${hours / 24} jours"
+}
 
 /** Vehicle enriched with distance from user. */
 data class VehicleWithDistance(
@@ -54,26 +71,21 @@ data class VehicleWithDistance(
     val distanceMeters: Double,
 )
 
-/** Human-readable accessory names based on accessory codes. */
-object Accessories {
-    private val map = mapOf(
-        4 to "Bluetooth",
-        8 to "Siège chauffant",
-        16 to "Toit ouvrant",
-        32 to "Régulateur",
-        64 to "Caméra de recul",
-        128 to "Apple CarPlay",
-        256 to "Android Auto",
-    )
+enum class FuelFilter(val label: String) {
+    ALL("Tous"),
+    ELECTRIC("Électrique"),
+    GAS("Essence");
 
-    fun names(codes: List<Int>): List<String> =
-        codes.mapNotNull { map[it] }
+    fun matches(vehicle: Vehicle): Boolean = when (this) {
+        ALL -> true
+        ELECTRIC -> vehicle.isElectric
+        GAS -> !vehicle.isElectric
+    }
 }
 
-/** Booking status labels. */
-fun Vehicle.statusLabel(): String = when (bookingStatus) {
-    0 -> "Disponible"
-    1 -> "Réservé"
-    2 -> "En cours"
-    else -> "Inconnu"
+enum class SortMode(val label: String) {
+    DISTANCE("Distance"),
+    NUMBER("Numéro"),
+    BATTERY("Batterie"),
+    BRAND("Marque"),
 }
